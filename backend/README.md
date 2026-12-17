@@ -1,6 +1,6 @@
 # Secret Santa, Sorted — AWS backend
 
-Backend package for the React/Vite frontend, located at `E:\hackathon\frontend\backend\`.
+Backend package for the React/Vite frontend, located as a sibling folder at `E:\hackathon\backend\`.
 
 ## Local Development (Docker DynamoDB Local, No AWS Account Needed)
 
@@ -23,7 +23,7 @@ The SAM deployment creates AWS resources and may incur charges. Review the accou
 
 Run in PowerShell:
 ```powershell
-cd E:\hackathon\frontend\backend
+cd E:\hackathon\backend
 node --test test/backend.test.mjs
 aws sts get-caller-identity
 sam validate --lint

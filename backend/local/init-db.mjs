@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { assertLocalOnly, LOCAL_CONFIG } from './config.mjs';
 import { createLocalDynamoClient, createLocalDynamoStore, ensureLocalTable } from './dynamo-store.mjs';
 import { buildSeedExchanges } from './seed.mjs';
@@ -26,7 +27,7 @@ export async function initLocalDatabase({
   return { ...tableInfo, seeded };
 }
 
-if (import.meta.url === new URL(process.argv[1], 'file://').href) {
+if (process.argv[1] && import.meta.url.toLowerCase() === pathToFileURL(process.argv[1]).href.toLowerCase()) {
   initLocalDatabase()
     .then((res) => {
       console.log(

@@ -27,12 +27,9 @@ Users must be able to:
 
 ## 2. Current Project State (Based on Code Inspection)
 
-An inspection of `e:\hackathon` shows two top-level folders:
-- `e:\hackathon\frontend\` — A working React 19 + Vite 8 + TypeScript + Tailwind CSS v4 frontend (also contains `.git` pointing to the project repository).
-- `e:\hackathon\backend\` — An existing Node.js 22 ESM AWS Lambda + SAM backend package (`api.mjs`, `matching.mjs`, `index.mjs`, `template.yaml`, `test/backend.test.mjs`).
-
-> [!NOTE]
-> **Folder Location Discrepancy:** `backend/README.md` states that `backend/` should be extracted inside the frontend directory (`E:\hackathon\frontend\backend`), whereas in this workspace it currently sits beside it at `e:\hackathon\backend\`. Because `.git` is inside `e:\hackathon\frontend\`, `e:\hackathon\backend\` is currently outside the frontend Git repository.
+An inspection of `e:\hackathon` shows the repository structured with two sibling folders at the repo root (`E:\hackathon\.git`):
+- `e:\hackathon\frontend\` — React 19 + Vite 8 + TypeScript + Tailwind CSS v4 frontend.
+- `e:\hackathon\backend\` — Node.js 22 ESM AWS Lambda + SAM backend package (`api.mjs`, `matching.mjs`, `index.mjs`, `template.yaml`, `local/`, `test/`).
 
 ### What Already Works
 - **Frontend UI & Routing (`frontend/src/App.tsx`, `frontend/src/style.css`):**
@@ -369,7 +366,7 @@ Once the AWS SAM CLI is installed locally:
 ### Blockers & Prerequisites to Resolve First
 1. **Start Docker Desktop & Check `amazon/dynamodb-local` Image:** Docker daemon is not currently running on this machine. Start Docker Desktop; if `amazon/dynamodb-local` is not cached locally, internet access is needed for the initial pull.
 2. **Install Backend AWS SDK Dependencies:** `backend/src/node_modules` does not exist yet (`@aws-sdk/client-dynamodb`, `@aws-sdk/lib-dynamodb` in `backend/src/package.json`), which are required by the local DynamoDB adapter (`dynamo-store.mjs`) as well as `index.mjs` and `sam build`.
-3. **Confirm Repo Layout (`e:\hackathon\backend` vs `e:\hackathon\frontend\backend`):** Decide whether to keep `backend/` at `e:\hackathon\backend\` or move it into `e:\hackathon\frontend\backend\` per `backend/README.md`.
+3. **Repo Layout (`E:\hackathon\frontend\` & `E:\hackathon\backend\`):** Sibling folders under `E:\hackathon\.git`, with `docker-compose.yml`, `README.md`, and `PRD.md` at `E:\hackathon\`.
 4. **Resolve Remaining Contract Decisions (Section 17):** UUID invite codes vs short codes (like `WINTER26`), wishlist `image` field, `participate` toggle, and `/notifications` behavior.
 
 ### Phased Implementation Steps
@@ -424,7 +421,7 @@ Even after completing the local full-stack milestone, the following items are **
 ### Decisions Confirmed & Implemented
 1. **Invite Codes (Decided):** UUID-based invitation links (`/join?code=<uuid>`) matching `backend/src/api.mjs` directly.
 2. **Local Persistence Engine (Decided):** **Docker + DynamoDB Local (`amazon/dynamodb-local`)** with a named Docker volume (`dynamodb_local_data`), `docker-compose.yml`, dev-only `dynamo-store.mjs` using dummy SDK credentials only, table init script (`init-db.mjs`), and reset command (`reset-db.mjs` + `POST /__dev/reset`).
-3. **Repository Folder Layout (Decided):** `backend/` moved into `E:\hackathon\frontend\backend\` inside the Git repository, with `docker-compose.yml` at `E:\hackathon\frontend\docker-compose.yml`.
+3. **Repository Folder Layout (Decided):** Restructured as sibling folders `E:\hackathon\frontend\` and `E:\hackathon\backend\` inside the single root Git repository (`E:\hackathon\.git`), with `docker-compose.yml`, `README.md`, and `PRD.md` at `E:\hackathon\`.
 4. **Wishlist `image` URL Field (Decided):** Preserved optional `image` URLs on wishlists with `http`/`https` validation in `backend/src/api.mjs`.
 5. **Non-Participating Organiser Option (Decided):** Added `"I’m participating in this exchange"` checkbox (default checked) on `/create` (`participate` flag).
 6. **Notifications Page (Decided):** Kept minimal, surfacing assignment-change alerts (`assignmentVersion > 1`) and ready-to-reveal notices for the signed-in participant.

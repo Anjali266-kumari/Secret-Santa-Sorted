@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { pathToFileURL } from 'node:url';
 import { assertLocalOnly, LOCAL_CONFIG } from './config.mjs';
 import { makeHandler } from '../src/api.mjs';
 import { createLocalDynamoStore } from './dynamo-store.mjs';
@@ -194,6 +195,6 @@ async function main() {
   });
 }
 
-if (import.meta.url === new URL(process.argv[1], 'file://').href) {
+if (process.argv[1] && import.meta.url.toLowerCase() === pathToFileURL(process.argv[1]).href.toLowerCase()) {
   main();
 }

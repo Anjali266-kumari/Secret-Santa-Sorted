@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { assertLocalOnly, LOCAL_CONFIG } from './config.mjs';
 import { createLocalDynamoClient, createLocalDynamoStore, ensureLocalTable } from './dynamo-store.mjs';
 import { buildSeedExchanges } from './seed.mjs';
@@ -18,7 +19,7 @@ export async function resetLocalDatabase({
   return { tableName, seeded: seeds.length };
 }
 
-if (import.meta.url === new URL(process.argv[1], 'file://').href) {
+if (process.argv[1] && import.meta.url.toLowerCase() === pathToFileURL(process.argv[1]).href.toLowerCase()) {
   resetLocalDatabase()
     .then((res) => {
       console.log(`Demo data reset: "${res.tableName}" restored with ${res.seeded} fictional exchanges.`);
