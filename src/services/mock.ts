@@ -1,0 +1,12 @@
+import type {Exchange, Participant, Wish} from '../model/types';
+const wish=(id:string,name:string,price:number,priority:Wish['priority']='Nice to have'):Wish=>({id,name,price,priority,url:''});
+export const people:Participant[]=[
+{id:'me',name:'Alex Morgan',city:'Brooklyn, NY',email:'alex@example.com',joined:true,wishes:[wish('w1','A really good coffee table book',28,'Most wanted'),wish('w2','Ceramic matcha cup',24)],giftStatus:'Not started'},
+{id:'p2',name:'Sophie Chen',city:'Portland, OR',email:'sophie@example.com',joined:true,wishes:[wish('w3','A cozy wool scarf',32,'Most wanted'),wish('w4','Something for my plants',20)],giftStatus:'Shopping'},
+{id:'p3',name:'James Wilson',city:'Austin, TX',email:'james@example.com',joined:true,wishes:[wish('w5','Specialty coffee beans',18)],giftStatus:'Not started'},
+{id:'p4',name:'Maya Patel',city:'Chicago, IL',email:'maya@example.com',joined:true,wishes:[],giftStatus:'Not started'},
+{id:'p5',name:'Oliver Reed',city:'Seattle, WA',email:'oliver@example.com',joined:true,wishes:[wish('w6','A little desk plant',25)],giftStatus:'Sent'},
+{id:'p6',name:'Emma Brooks',city:'Denver, CO',email:'emma@example.com',joined:false,wishes:[],giftStatus:'Not started'}];
+export const initialExchanges:Exchange[]=[{id:'winter',name:'The Winter Circle',description:'A little something for the people who make the season brighter.',budget:50,currency:'USD',date:'2026-12-25',deadline:'2026-12-10',code:'WINTER26',participants:people,restrictions:[['p2','p3']],assignments:null,role:'organiser',status:'active'},{id:'friends',name:'Friendsmas 2026',description:'Our annual holiday exchange, wherever we are.',budget:35,currency:'USD',date:'2026-12-24',deadline:'2026-12-08',code:'FRIENDS',participants:people.slice(0,5),restrictions:[],assignments:{me:'p2',p2:'p3',p3:'p4',p4:'p5',p5:'me'},role:'participant',status:'active'},{id:'old',name:'The 2025 Exchange',description:'A little holiday magic from last year.',budget:40,currency:'USD',date:'2025-12-25',deadline:'2025-12-10',code:'PAST25',participants:people.slice(0,4),restrictions:[],assignments:null,role:'participant',status:'completed'}];
+export const money=(amount:number,currency:string)=>new Intl.NumberFormat('en-US',{style:'currency',currency,maximumFractionDigits:2}).format(amount);
+export const prettyDate=(date:string)=>{if(!date)return 'Not set'; const d=new Date(`${date}T12:00:00`);return Number.isNaN(d.getTime())?date:d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});};
