@@ -1,0 +1,43 @@
+import { assertLocalOnly, LOCAL_CONFIG } from './config.mjs';
+import { createLocalDynamoClient, createLocalDynamoStore, ensureLocalTable } from './dynamo-store.mjs';
+import { buildSeedExchanges } from './seed.mjs';
+
+assertLocalOnly();
+
+export async function initLocalDatabase({
+  client = createLocalDynamoClient(),
+  tableName = LOCAL_CONFIG.tableName,
+  seedIfEmpty = true,
+} = {}) {
+  const tableInfo = await ensureLocalTable(client, tableName);
+  const store = createLocalDynamoStore({ client, tableName });
+  let seeded = 0;
+
+  if (seedIfEmpty) {
+    const existingCount = await store.countAll();
+    if (existingCount === 0) {
+      for (const exchange of buildSeedExchanges()) {
+        await store.create(exchange);
+        seeded++;
+      }
+    }
+  }
+
+  return { ...tableInfo, seeded };
+}
+
+if (import.meta.url === new URL(process.argv[1], 'file://').href) {
+  initLocalDatabase()
+    .then((res) => {
+      console.log(
+        `DynamoDB Local ready: table "${res.tableName}" (${res.created ? 'created' : 'already exists'}), seeded ${res.seeded} demo exchanges.`,
+      );
+    })
+    .catch((err) => {
+      console.error(
+        `Could not connect to DynamoDB Local at ${LOCAL_CONFIG.dynamoEndpoint}. Ensure Docker Desktop and "docker compose up -d" are running.`,
+      );
+      console.error(err.message);
+      process.exitCode = 1;
+    });
+}

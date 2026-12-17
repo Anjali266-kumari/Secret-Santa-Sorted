@@ -1,0 +1,15 @@
+{
+  "name": "secret-santa-backend-workspace",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node local/dev-server.mjs",
+    "db:init": "node local/init-db.mjs",
+    "db:reset": "node local/reset-db.mjs",
+    "test": "node --test test/backend.test.mjs test/local.test.mjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.700.0",
+    "@aws-sdk/lib-dynamodb": "^3.700.0"
+  }
+}

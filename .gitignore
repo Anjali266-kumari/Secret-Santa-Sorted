@@ -1,7 +1,12 @@
 node_modules/
 dist/
+.aws-sam/
 .env
 .env.*
 !.env.example
 *.log
 *.tsbuildinfo
+*.db
+*.sqlite
+dynamodb-data/
+.local-data.json

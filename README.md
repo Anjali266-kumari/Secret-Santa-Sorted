@@ -1,49 +1,119 @@
 # Secret Santa, Sorted.
 
-A responsive, fictional Secret Santa frontend built with React, Vite, TypeScript, Tailwind CSS, React Router, Lucide and Framer Motion.
+A Secret Santa web application with a React/Vite/TypeScript frontend and a Node.js backend designed for AWS Lambda, Cognito, DynamoDB, and API Gateway — wired to run locally with **Docker DynamoDB Local** and development-only fictional authentication (zero AWS account or credentials required).
 
-## Run locally
+## Local Setup (Windows PowerShell, No AWS Account Needed)
 
-Requires Node.js 22 or later (Node 24 recommended).
+### Prerequisites
+- Node.js 22 or later (tested on Node v24.12.0)
+- Docker Desktop (for running `amazon/dynamodb-local` locally)
+- Internet access **once** for the initial `docker compose pull` if `amazon/dynamodb-local` is not already cached locally
 
-```bash
-npm install
-npm run dev
+### 1. Start Docker Desktop and DynamoDB Local
+Start Docker Desktop from the Start Menu (or PowerShell), wait until the engine is ready, then run from `E:\hackathon\frontend`:
+
+```powershell
+cd E:\hackathon\frontend
+docker compose up -d
 ```
 
-Open the URL shown in the terminal. `npm run build` runs TypeScript and creates a production build; `npm run typecheck` runs TypeScript alone; `npm test` exercises draw and recovery constraints. `npm run dev -- --host 0.0.0.0` exposes the app to the local network if desired.
+To verify the container is running:
+```powershell
+docker compose ps
+```
 
-## Explore the demo
+### 2. Install Dependencies (if not already installed)
+```powershell
+cd E:\hackathon\frontend
+npm install
+npm --prefix backend install
+npm --prefix backend\src install
+```
 
-Visit the dashboard via **Explore the demo instead** on the login page, or go directly to `/dashboard`. The two active example exchanges show organiser and participant perspectives. The Winter Circle is ready for a draw; Friendsmas has a completed draw ready to reveal. You can also create an exchange and use **Invite people → Add a demo participant** to simulate people joining. To join an existing demo exchange, try code `WINTER26`.
+### 3. Initialize the Local DynamoDB Table and Fictional Seed Data
+```powershell
+cd E:\hackathon\frontend
+npm --prefix backend run db:init
+```
+This creates the `secret-santa-local-exchanges` table on `http://127.0.0.1:8000` using dummy credentials (`local`/`local`) and seeds 3 fictional exchanges (`The Winter Circle`, `Friendsmas 2026`, `The 2025 Exchange`) with dynamic future dates. Data persists in the `dynamodb_local_data` Docker volume across container restarts.
 
-- A draw assigns each active person exactly one unique recipient, prevents self-assignment and treats restrictions as mutual. If constraints cannot be satisfied, an error is shown.
-- Recovery previews aggregate numbers, validates a complete replacement draw and requires confirmation. It may change more assignments than necessary. The interface does not display individual assignments to the organiser.
-- Wishlists, restrictions, participant changes, gift progress, settings and notifications are simulated in memory and reset on refresh. Invitation links and account forms are demonstrations; they do not deliver invitations or authenticate anyone.
-- This is **not a security boundary**: the fictional data and all mock assignments are present in client memory, and a technically capable user can inspect them. Never use real credentials, personal addresses, real participants or actual secret assignments in this demo. No passwords, addresses, or assignment data are written to localStorage.
-- Fonts and photographs are loaded from Google Fonts and Unsplash and require network access. Fallback fonts and background colors are provided when unavailable.
+To reset demo data at any time:
+```powershell
+cd E:\hackathon\frontend
+npm --prefix backend run db:reset
+```
+You can also click **Reset demo** in the app header or Settings page while running locally.
+
+### 4. Start the Local Backend Dev Server
+In PowerShell Terminal 1:
+```powershell
+cd E:\hackathon\frontend
+npm --prefix backend run dev
+```
+The local API listens on `http://127.0.0.1:3001` and wraps `backend/src/api.mjs` (`makeHandler`) with development-only fictional authentication.
+
+### 5. Start the Frontend
+In PowerShell Terminal 2:
+```powershell
+cd E:\hackathon\frontend
+npm run dev
+```
+Open `http://127.0.0.1:5173`. Vite proxies `/events` and `/__dev` to `http://127.0.0.1:3001`.
+
+## Exploring the Local Demo
+
+- Use **Explore the demo instead** on `/login` or pick any fictional persona (`Alex Morgan`, `Sophie Chen`, `James Wilson`, `Maya Patel`, `Oliver Reed`, `Emma Brooks`) from the top-right **DEV DEMO** switcher.
+- **The Winter Circle** (`11111111-1111-4111-8111-111111111111`) is `OPEN` and organised by Alex — switch to Emma Brooks and join via `/join`, edit wishlists, configure restrictions, and run the draw.
+- **Friendsmas 2026** (`22222222-2222-4222-8222-222222222222`) is `DRAWN` and organised by Sophie — test private recipient reveals, updating gift status (`Not started` → `Shopping` → `Purchased` → `Sent`), and minimum-change dropout recovery.
+- **Important Security Note:** Local fictional authentication (`backend/local/dev-server.mjs` and `src/services/auth.ts`) is strictly development-only and refuses to run when `NODE_ENV=production` or `AWS_LAMBDA_FUNCTION_NAME` is set, or in production Vite builds (`import.meta.env.PROD`).
+
+## Verification & Tests
+
+### Checks That Run Without Docker
+```powershell
+cd E:\hackathon\frontend
+npm run typecheck
+npm run build
+npm test
+npm --prefix backend test
+```
+
+### DynamoDB Local Integration Tests (Requires Docker Desktop + DynamoDB Local Running)
+After starting Docker and running `docker compose up -d`:
+```powershell
+cd E:\hackathon\frontend
+node --test backend/test/dynamo-local.integration.test.mjs
+```
+This tests table initialization, DynamoDB Local persistence, non-participant `404` privacy, UUID invite joining, organiser assignment blindness, impossible `422` draws, post-draw dropout recovery, and demo reset.
+
+### Stopping Docker
+```powershell
+cd E:\hackathon\frontend
+docker compose down
+```
+*(Add `-v` only if you want to delete the `dynamodb_local_data` Docker volume.)*
 
 ## Routes
 
 | Route | Purpose |
 | --- | --- |
 | `/` | Landing page |
-| `/login`, `/signup` | Demo account forms |
-| `/dashboard` | Active and past exchanges |
-| `/create`, `/join` | Create or find an exchange |
+| `/login`, `/signup` | Development-only demo account login and persona picker |
+| `/dashboard` | Active and past exchanges, plus assignment-update banners |
+| `/create` | Create an exchange (with organiser participation checkbox) |
+| `/join` | Join an exchange by UUID or invitation link |
 | `/exchange/:id` | Organiser or participant exchange overview |
-| `/exchange/:id/restrictions` | Mutual exclusions (organiser) |
-| `/exchange/:id/wishlist` | Wishlist and fictional delivery notes |
-| `/exchange/:id/reveal` | Private-looking recipient reveal and progress |
+| `/exchange/:id/restrictions` | Mutual exclusions (organiser, pre-draw) |
+| `/exchange/:id/wishlist` | Private wishlist (with optional image URL) and delivery notes |
+| `/exchange/:id/reveal` | Private recipient reveal and gift progress |
 | `/exchange/:id/recovery` | Aggregate dropout recovery preview and confirmation |
-| `/notifications`, `/settings` | Demo notifications and profile |
+| `/notifications`, `/settings` | Assignment/draw notices, persona switcher, and demo reset |
 
-## Architecture and integration
+## Architecture
 
-- `src/model/types.ts`: typed domain models and service interfaces.
-- `src/services/mock.ts`: fictional seed data and formatting helpers.
-- `src/services/draw.ts`: client-side mock matching and recovery algorithm; `draw.test.ts` tests its invariants.
-- `src/App.tsx`: route composition, in-memory store, shared UI and page flows.
-- `src/style.css`: design system, layout and responsive styles; Tailwind is configured through the Vite plugin.
-
-For a real release, implement `AuthService` and `ExchangeService` using Amplify/Cognito and authenticated API Gateway/Lambda endpoints backed by DynamoDB. Move all assignment generation and recovery to the server, enforce authorisation for every read and mutation, return each participant only their own recipient, and return only aggregates to organisers. Add durable transactions, concurrency control, invitation delivery, real notifications, protected wishlists and accessibility/security testing. Do not rely on client-side routing or hidden UI as access control. No AWS resources are provisioned by this project.
+- `docker-compose.yml`: Runs `amazon/dynamodb-local` with named volume `dynamodb_local_data`.
+- `backend/src/matching.mjs`: Hungarian algorithm ($O(n^3)$) for draws and minimum-change dropout recovery.
+- `backend/src/api.mjs`: Store-agnostic Lambda HTTP API handler enforcing privacy, validation, and optimistic concurrency.
+- `backend/src/index.mjs` & `backend/template.yaml`: Production AWS Lambda + SAM template (kept separate from local dev adapters).
+- `backend/local/`: Development-only DynamoDB Local adapter (`dynamo-store.mjs`), table init/reset scripts (`init-db.mjs`, `reset-db.mjs`), seed data (`seed.mjs`), and local HTTP server (`dev-server.mjs`).
+- `src/model/types.ts`, `src/services/auth.ts`, `src/services/api.ts`: Frontend types, dev-only auth adapter, and HTTP API client.
