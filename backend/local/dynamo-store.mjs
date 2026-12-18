@@ -119,6 +119,19 @@ export function createLocalDynamoStore({
       return res.Count ?? 0;
     },
 
+    async listAll() {
+      const events = [];
+      let key;
+      do {
+        const page = await doc.send(
+          new ScanCommand({ TableName: tableName, ExclusiveStartKey: key }),
+        );
+        events.push(...(page.Items || []));
+        key = page.LastEvaluatedKey;
+      } while (key);
+      return events;
+    },
+
     async clearAll() {
       let key;
       do {

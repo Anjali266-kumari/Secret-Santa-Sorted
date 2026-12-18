@@ -10,6 +10,7 @@ export const FICTIONAL_PERSONAS: DemoUser[] = [
 ];
 
 const DEV_SESSION_KEY = 'sss_dev_user';
+const DEV_PERSONAS_KEY = 'sss_dev_personas';
 
 export function assertDevAuthAllowed(
   isProd = Boolean(import.meta.env?.PROD),
@@ -80,7 +81,81 @@ function writeStoredUser(user: DemoUser | null): void {
   }
 }
 
+function readCustomPersonas(): DemoUser[] {
+  try {
+    const raw = window.localStorage.getItem(DEV_PERSONAS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (u): u is DemoUser =>
+        Boolean(u) && typeof u.sub === 'string' && typeof u.name === 'string',
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeCustomPersonas(personas: DemoUser[]): void {
+  try {
+    // Store only fictional persona identifiers; never store passwords, wishes, addresses, or assignments.
+    window.localStorage.setItem(DEV_PERSONAS_KEY, JSON.stringify(personas));
+  } catch {
+    // Ignore storage failures in restricted contexts or non-browser test runners.
+  }
+}
+
+function isBuiltInPersona(sub: string): boolean {
+  return FICTIONAL_PERSONAS.some((p) => p.sub === sub);
+}
+
+function rememberCustomPersona(user: DemoUser): void {
+  if (isBuiltInPersona(user.sub)) return;
+  const existing = readCustomPersonas();
+  const next = existing.filter((p) => p.sub !== user.sub);
+  next.push({
+    sub: user.sub,
+    name: user.name,
+    email: user.email,
+    city: user.city || '',
+  });
+  writeCustomPersonas(next);
+}
+
+function mergeKnownPersonas(extra: DemoUser[] = []): DemoUser[] {
+  const bySub = new Map<string, DemoUser>();
+  for (const p of FICTIONAL_PERSONAS) bySub.set(p.sub, p);
+  for (const p of readCustomPersonas()) {
+    if (!bySub.has(p.sub)) bySub.set(p.sub, p);
+  }
+  for (const p of extra) {
+    if (p?.sub && !bySub.has(p.sub)) bySub.set(p.sub, p);
+  }
+  return [...bySub.values()];
+}
+
 class LocalDevAuthService implements AuthService {
+  getPersonas(): DemoUser[] {
+    assertDevAuthAllowed();
+    return mergeKnownPersonas();
+  }
+
+  syncServerPersonas(serverPersonas: DemoUser[]): DemoUser[] {
+    assertDevAuthAllowed();
+    const currentCustoms = readCustomPersonas();
+    const bySub = new Map(currentCustoms.map((p) => [p.sub, p]));
+    let changed = false;
+    for (const p of serverPersonas) {
+      if (!p?.sub || isBuiltInPersona(p.sub)) continue;
+      if (!bySub.has(p.sub)) {
+        bySub.set(p.sub, p);
+        changed = true;
+      }
+    }
+    if (changed) writeCustomPersonas([...bySub.values()]);
+    return mergeKnownPersonas(serverPersonas);
+  }
+
   getCurrentUser(): DemoUser | null {
     assertDevAuthAllowed();
     return readStoredUser();
@@ -96,13 +171,14 @@ class LocalDevAuthService implements AuthService {
   async signIn(email: string, _password: string): Promise<DemoUser> {
     assertDevAuthAllowed();
     const normalized = email.trim().toLowerCase();
-    const existing = FICTIONAL_PERSONAS.find((p) => p.email.toLowerCase() === normalized);
-    const user: DemoUser = existing || {
+    const known = mergeKnownPersonas().find((p) => p.email.toLowerCase() === normalized);
+    const user: DemoUser = known || {
       sub: slugSub(normalized),
       name: normalized.split('@')[0] || 'Demo User',
       email: normalized,
       city: '',
     };
+    rememberCustomPersona(user);
     writeStoredUser(user);
     return user;
   }
@@ -119,13 +195,14 @@ class LocalDevAuthService implements AuthService {
           email: normalized,
           city: city.trim(),
         };
+    rememberCustomPersona(user);
     writeStoredUser(user);
     return user;
   }
 
   switchPersona(sub: string): DemoUser {
     assertDevAuthAllowed();
-    const found = FICTIONAL_PERSONAS.find((p) => p.sub === sub);
+    const found = mergeKnownPersonas().find((p) => p.sub === sub);
     if (!found) throw new Error('Unknown fictional persona.');
     writeStoredUser(found);
     return found;
@@ -135,6 +212,7 @@ class LocalDevAuthService implements AuthService {
     assertDevAuthAllowed();
     const current = readStoredUser() || FICTIONAL_PERSONAS[0];
     const updated = { ...current, name: name.trim() || current.name };
+    rememberCustomPersona(updated);
     writeStoredUser(updated);
     return updated;
   }

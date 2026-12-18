@@ -70,6 +70,34 @@ function readBody(req, limit = 40000) {
   });
 }
 
+async function collectDevPersonas(store) {
+  const bySub = new Map(DEMO_PERSONAS.map((p) => [p.sub, p]));
+  if (typeof store?.listAll === 'function') {
+    const events = await store.listAll();
+    for (const event of events) {
+      for (const p of event.participants || []) {
+        if (p?.id && !bySub.has(p.id)) {
+          bySub.set(p.id, {
+            sub: p.id,
+            name: p.name || p.id,
+            email: `${p.id}@example.local`,
+            city: p.city || '',
+          });
+        }
+      }
+      if (event?.organiserId && !bySub.has(event.organiserId)) {
+        bySub.set(event.organiserId, {
+          sub: event.organiserId,
+          name: event.organiserId,
+          email: `${event.organiserId}@example.local`,
+          city: '',
+        });
+      }
+    }
+  }
+  return [...bySub.values()];
+}
+
 export function createDevHttpServer({
   store,
   onReset = () => resetLocalDatabase(),
@@ -115,7 +143,8 @@ export function createDevHttpServer({
       }
 
       if (rawPath === '/__dev/personas' && req.method === 'GET') {
-        sendJson(res, 200, { mode: 'local-dev', personas: DEMO_PERSONAS }, corsHeaders);
+        const personas = await collectDevPersonas(store);
+        sendJson(res, 200, { mode: 'local-dev', personas }, corsHeaders);
         return;
       }
 

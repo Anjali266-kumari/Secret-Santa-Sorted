@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -47,6 +47,7 @@ import {
 import {
   ApiError,
   exchangeService,
+  fetchDevPersonas,
   joinAsDevPersona,
   resetLocalDemoData,
 } from './services/api';
@@ -67,6 +68,7 @@ interface NoticeItem {
 
 type Store = {
   user: DemoUser | null;
+  personas: DemoUser[];
   exchanges: Exchange[];
   loading: boolean;
   loadError: string;
@@ -146,6 +148,9 @@ function buildNotices(exchanges: Exchange[]): NoticeItem[] {
 
 function Provider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<DemoUser | null>(() => authService.getCurrentUser());
+  const [personas, setPersonas] = useState<DemoUser[]>(() =>
+    isLocalDevAuthEnabled() ? localDevAuth.getPersonas() : [],
+  );
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -153,6 +158,20 @@ function Provider({ children }: { children: ReactNode }) {
   const [seenVersions, setSeenVersions] = useState<Record<string, number>>(() =>
     user ? readSeenVersions(user.sub) : {},
   );
+
+  const syncPersonas = useCallback(async () => {
+    if (!isLocalDevAuthEnabled()) return;
+    try {
+      const serverPersonas = await fetchDevPersonas();
+      setPersonas(localDevAuth.syncServerPersonas(serverPersonas));
+    } catch {
+      setPersonas(localDevAuth.getPersonas());
+    }
+  }, []);
+
+  useEffect(() => {
+    void syncPersonas();
+  }, [syncPersonas]);
 
   const toast = useCallback((s: string) => {
     setNotice(s);
@@ -170,12 +189,13 @@ function Provider({ children }: { children: ReactNode }) {
     try {
       const list = await exchangeService.list();
       setExchanges(list);
+      void syncPersonas();
     } catch (err) {
       setLoadError(errMsg(err, 'Could not load exchanges from the local backend.'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [syncPersonas]);
 
   const refreshOne = useCallback(async (id: string): Promise<Exchange | null> => {
     if (!authService.getCurrentUser()) return null;
@@ -203,6 +223,7 @@ function Provider({ children }: { children: ReactNode }) {
 
   const signInDemo = useCallback(async (email: string, password: string) => {
     const nextUser = await authService.signIn(email, password);
+    if (isLocalDevAuthEnabled()) setPersonas(localDevAuth.getPersonas());
     setExchanges([]);
     setUser(nextUser);
   }, []);
@@ -210,6 +231,7 @@ function Provider({ children }: { children: ReactNode }) {
   const signUpDemo = useCallback(
     async (name: string, email: string, password: string, city = '') => {
       const nextUser = await authService.signUp(name, email, password, city);
+      if (isLocalDevAuthEnabled()) setPersonas(localDevAuth.getPersonas());
       setExchanges([]);
       setUser(nextUser);
     },
@@ -221,6 +243,7 @@ function Provider({ children }: { children: ReactNode }) {
       throw new Error('Development-only demo mode is disabled in production.');
     }
     const nextUser = localDevAuth.ensureDemoUser();
+    setPersonas(localDevAuth.getPersonas());
     setExchanges([]);
     setUser(nextUser);
   }, []);
@@ -240,6 +263,7 @@ function Provider({ children }: { children: ReactNode }) {
   const updateProfileName = useCallback((name: string) => {
     if (!isLocalDevAuthEnabled()) return;
     const updated = localDevAuth.updateDisplayName(name);
+    setPersonas(localDevAuth.getPersonas());
     setUser(updated);
   }, []);
 
@@ -292,6 +316,7 @@ function Provider({ children }: { children: ReactNode }) {
     <Context.Provider
       value={{
         user,
+        personas,
         exchanges,
         loading,
         loadError,
@@ -352,14 +377,74 @@ function ButtonLink({ to, children, kind = 'primary' }: { to: string; children: 
   );
 }
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) => el.offsetParent !== null || el === document.activeElement,
+  );
+}
+
+function trapFocus(container: HTMLElement, e: KeyboardEvent) {
+  if (e.key !== 'Tab') return;
+  const focusables = getFocusableElements(container);
+  if (focusables.length === 0) {
+    e.preventDefault();
+    container.focus();
+    return;
+  }
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  const active = document.activeElement as HTMLElement | null;
+  if (e.shiftKey) {
+    if (!active || !container.contains(active) || active === first || active === container) {
+      e.preventDefault();
+      last.focus();
+    }
+  } else if (!active || !container.contains(active) || active === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
 function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+  const modalRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const container = modalRef.current;
+    if (container) {
+      const focusables = getFocusableElements(container);
+      (focusables[0] || container).focus();
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onCloseRef.current();
+        return;
+      }
+      if (modalRef.current) trapFocus(modalRef.current, e);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (previousFocus && document.contains(previousFocus)) {
+        previousFocus.focus();
+      }
+    };
+  }, []);
+
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
       <div
+        ref={modalRef}
         className="modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="modal-title"
+        tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="modal-head">
@@ -410,7 +495,7 @@ function PageTitle({
 }
 
 function RequireDemoUser({ children }: { children: ReactNode }) {
-  const { user, exploreDemo, switchPersona, toast } = useStore();
+  const { user, personas, exploreDemo, switchPersona, toast } = useStore();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -437,7 +522,7 @@ function RequireDemoUser({ children }: { children: ReactNode }) {
             Continue as Alex Morgan (Demo) <ArrowRight size={16} />
           </button>
           <div className="persona-grid">
-            {FICTIONAL_PERSONAS.map((p) => (
+            {personas.map((p) => (
               <button
                 key={p.sub}
                 type="button"
@@ -445,7 +530,7 @@ function RequireDemoUser({ children }: { children: ReactNode }) {
                 onClick={() => switchPersona(p.sub)}
               >
                 <b>{p.name}</b>
-                <small>{p.city}</small>
+                <small>{p.city || 'Custom demo account'}</small>
               </button>
             ))}
           </div>
@@ -466,17 +551,73 @@ function RequireDemoUser({ children }: { children: ReactNode }) {
 }
 
 function Layout({ children }: { children: ReactNode }) {
-  const { user, unreadCount, switchPersona, resetDemo, toast } = useStore();
+  const { user, personas, unreadCount, switchPersona, resetDemo, toast } = useStore();
   const [menu, setMenu] = useState(false);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const menuBtnRef = useRef<HTMLButtonElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const wasMenuOpenRef = useRef(false);
   const devEnabled = isLocalDevAuthEnabled();
   const displayName = user?.name || 'Guest';
 
+  useEffect(() => {
+    if (mainRef.current) {
+      mainRef.current.inert = menu;
+    }
+    if (!menu) {
+      if (wasMenuOpenRef.current) {
+        wasMenuOpenRef.current = false;
+        menuBtnRef.current?.focus();
+      }
+      return;
+    }
+    wasMenuOpenRef.current = true;
+    const rafId = window.requestAnimationFrame(() => {
+      closeBtnRef.current?.focus();
+    });
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMenu(false);
+        return;
+      }
+      if (sidebarRef.current) trapFocus(sidebarRef.current, e);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menu]);
+
   return (
     <div className="app-shell">
-      <aside className={'sidebar ' + (menu ? 'sidebar-open' : '')}>
-        <Brand />
+      <a className="skip-link" href="#main-content">
+        Skip to content
+      </a>
+      {menu && (
+        <button
+          type="button"
+          className="sidebar-backdrop"
+          aria-label="Close navigation menu"
+          onClick={() => setMenu(false)}
+        />
+      )}
+      <aside ref={sidebarRef} id="app-sidebar" className={'sidebar ' + (menu ? 'sidebar-open' : '')}>
+        <div className="sidebar-head">
+          <Brand />
+          <button
+            ref={closeBtnRef}
+            type="button"
+            className="icon-button sidebar-close"
+            onClick={() => setMenu(false)}
+            aria-label="Close navigation"
+          >
+            <X size={20} />
+          </button>
+        </div>
         <div className="side-label">WORKSPACE</div>
-        <nav className="side-nav">
+        <nav className="side-nav" aria-label="Primary navigation">
           <NavLink to="/dashboard" onClick={() => setMenu(false)}>
             <LayoutDashboard size={19} /> Overview
           </NavLink>
@@ -503,7 +644,7 @@ function Layout({ children }: { children: ReactNode }) {
               Make someone's season brighter.
             </p>
           </div>
-          <Link className="side-user" to="/settings">
+          <Link className="side-user" to="/settings" onClick={() => setMenu(false)}>
             <Avatar name={displayName} />
             <span>
               <b>{displayName}</b>
@@ -513,12 +654,16 @@ function Layout({ children }: { children: ReactNode }) {
           </Link>
         </div>
       </aside>
-      <main className="app-main">
+      <main ref={mainRef} className="app-main">
         <header className="topbar">
           <button
+            ref={menuBtnRef}
+            type="button"
             className="mobile-menu icon-button"
             onClick={() => setMenu(!menu)}
             aria-label="Open navigation"
+            aria-expanded={menu}
+            aria-controls="app-sidebar"
           >
             <Menu />
           </button>
@@ -532,17 +677,18 @@ function Layout({ children }: { children: ReactNode }) {
                 <select
                   aria-label="Switch fictional demo user"
                   className="dev-select"
-                  value={FICTIONAL_PERSONAS.some((p) => p.sub === user.sub) ? user.sub : ''}
+                  value={user.sub}
                   onChange={(e) => {
                     if (e.target.value) switchPersona(e.target.value);
                   }}
                 >
-                  {!FICTIONAL_PERSONAS.some((p) => p.sub === user.sub) && (
-                    <option value="">{user.name} (custom)</option>
+                  {!personas.some((p) => p.sub === user.sub) && (
+                    <option value={user.sub}>{user.name} (custom)</option>
                   )}
-                  {FICTIONAL_PERSONAS.map((p) => (
+                  {personas.map((p) => (
                     <option key={p.sub} value={p.sub}>
                       {p.name}
+                      {FICTIONAL_PERSONAS.some((b) => b.sub === p.sub) ? '' : ' (custom)'}
                     </option>
                   ))}
                 </select>
@@ -573,7 +719,7 @@ function Layout({ children }: { children: ReactNode }) {
             </button>
           </div>
         </header>
-        <div className="content">
+        <div id="main-content" className="content" tabIndex={-1}>
           <RequireDemoUser>{children}</RequireDemoUser>
         </div>
       </main>
@@ -584,9 +730,12 @@ function Layout({ children }: { children: ReactNode }) {
 function Landing() {
   return (
     <div className="landing">
+      <a className="skip-link" href="#landing-main">
+        Skip to content
+      </a>
       <header className="landing-nav">
         <Brand />
-        <nav>
+        <nav aria-label="Landing navigation">
           <a href="#how">How it works</a>
           <a href="#features">Why Sorted</a>
           <Link to="/login">Log in</Link>
@@ -595,6 +744,7 @@ function Landing() {
           </ButtonLink>
         </nav>
       </header>
+      <main id="landing-main" tabIndex={-1}>
       <section className="hero">
         <div className="hero-copy">
           <div className="hero-kicker">
@@ -731,6 +881,7 @@ function Landing() {
         <p>Made for giving, wherever you are.</p>
         <span>© 2026 Secret Santa, Sorted.</span>
       </footer>
+      </main>
     </div>
   );
 }
@@ -1290,7 +1441,7 @@ function Missing() {
 }
 
 function Exchange() {
-  const { e, fetching, user, refresh, refreshOne, toast } = useExchange();
+  const { e, fetching, user, personas, refresh, refreshOne, toast } = useExchange();
   const [modal, setModal] = useState<'invite' | 'draw' | 'remove' | 'leave' | null>(null);
   const [selected, setSelected] = useState('');
   const [devPersonaSub, setDevPersonaSub] = useState('');
@@ -1309,7 +1460,7 @@ function Exchange() {
   const active = e.participants.filter((p) => p.joined);
   const complete = active.filter((p) => p.wishlistReady).length;
   const inviteLink = `${window.location.origin}/join?code=${e.code}`;
-  const availableDevPersonas = FICTIONAL_PERSONAS.filter(
+  const availableDevPersonas = personas.filter(
     (p) => !active.some((m) => m.id === p.sub),
   );
   const assignmentChanged = e.drawn && (e.myParticipant?.assignmentVersion ?? 0) > 1;
@@ -1576,7 +1727,7 @@ function Exchange() {
         <Modal title="Invite your people" onClose={() => setModal(null)}>
           <p>Share this invitation UUID or link with the people you’d love to include.</p>
           <div className="copy-box">
-            <span style={{ fontSize: 12, letterSpacing: 0.4, wordBreak: 'break-all' }}>{e.code}</span>
+            <span>{e.code}</span>
             <button className="btn outline small" onClick={copy}>
               <Clipboard size={15} /> Copy link
             </button>
@@ -2550,7 +2701,7 @@ function Notifications() {
 }
 
 function SettingsPage() {
-  const { user, updateProfileName, switchPersona, signOut, resetDemo, toast } = useStore();
+  const { user, personas, updateProfileName, switchPersona, signOut, resetDemo, toast } = useStore();
   const nav = useNavigate();
   const devEnabled = isLocalDevAuthEnabled();
 
@@ -2602,15 +2753,18 @@ function SettingsPage() {
               <div className="divider" />
               <h3>Switch fictional persona (Dev Only)</h3>
               <div className="persona-grid">
-                {FICTIONAL_PERSONAS.map((p) => (
+                {personas.map((p) => (
                   <button
                     key={p.sub}
                     type="button"
                     className="persona-chip"
                     onClick={() => switchPersona(p.sub)}
                   >
-                    <b>{p.name}</b>
-                    <small>{p.email}</small>
+                    <b>
+                      {p.name}
+                      {FICTIONAL_PERSONAS.some((b) => b.sub === p.sub) ? '' : ' (custom)'}
+                    </b>
+                    <small>{p.city || p.email}</small>
                   </button>
                 ))}
               </div>

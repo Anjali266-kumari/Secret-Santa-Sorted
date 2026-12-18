@@ -9,6 +9,7 @@ function makeMemoryStore(initial = []) {
   const clone = (x) => structuredClone(x);
   return {
     get: async (id) => clone(data.get(id)),
+    listAll: async () => [...data.values()].map(clone),
     list: async (userId) =>
       [...data.values()]
         .filter(
@@ -84,11 +85,27 @@ test('local HTTP dev server enforces auth, privacy, seed reset, and UUID invite 
     const unauth = await fetch(`${base}/events`);
     assert.equal(unauth.status, 401);
 
-    // Personas endpoint works in dev mode
+    // Personas endpoint works in dev mode and includes custom participants/organisers
+    await store.create({
+      id: '99999999-9999-4999-8999-999999999999',
+      organiserId: 'user-custom-host',
+      name: 'Custom Host Test',
+      description: '',
+      budget: 20,
+      currency: 'USD',
+      date: '2099-12-25',
+      deadline: '2099-12-20',
+      participants: [{ id: 'user-custom-host', name: 'customhost', city: 'Pune', joined: true, wishes: [], delivery: '', giftStatus: 'Not started', assignmentVersion: 0 }],
+      restrictions: [],
+      assignments: null,
+      status: 'OPEN',
+      version: 1,
+    });
     const personasRes = await fetch(`${base}/__dev/personas`);
     assert.equal(personasRes.status, 200);
     const personasJson = await personasRes.json();
-    assert.equal(personasJson.personas.length, 6);
+    assert.equal(personasJson.personas.length, 7);
+    assert.ok(personasJson.personas.some((p) => p.sub === 'user-custom-host' && p.name === 'customhost'));
 
     // Alex sees seeded exchanges without any assignments map leaked
     const alex = DEMO_PERSONAS[0];

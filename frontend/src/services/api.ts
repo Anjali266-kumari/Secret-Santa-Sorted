@@ -150,6 +150,19 @@ export async function joinAsDevPersona(
   );
 }
 
+/** Dev-only helper: fetch built-in and discovered custom personas from the local dev server. */
+export async function fetchDevPersonas(): Promise<DemoUser[]> {
+  if (!isLocalDevAuthEnabled()) {
+    throw new Error('Development-only persona discovery cannot run in production.');
+  }
+  const response = await fetch(`${API_BASE}/__dev/personas`);
+  const payload = (await response.json()) as { personas?: DemoUser[]; message?: string };
+  if (!response.ok) {
+    throw new ApiError(response.status, payload.message || 'Failed to load demo personas');
+  }
+  return Array.isArray(payload.personas) ? payload.personas : [];
+}
+
 /** Dev-only helper: reset DynamoDB Local seed data. */
 export async function resetLocalDemoData(): Promise<{ reset: boolean; seeded: number }> {
   if (!isLocalDevAuthEnabled()) {
